@@ -1,3 +1,7 @@
+---
+title: Infuse Now Playing for Home Assistant
+---
+
 <p align="center"><img src="https://raw.githubusercontent.com/Manantra/ha-infuse/main/assets/infuse-home-assistant.svg" alt="Infuse Now Playing" width="850"></p>
 
 <h1 align="center">Infuse Now Playing for Home Assistant</h1>
@@ -11,6 +15,8 @@
 </p>
 
 **Infuse Now Playing** connects Firecore's local, read-only Now Playing API to Home Assistant. See what is playing on your devices and use playback changes in automations—without a cloud account or remote playback control.
+
+**Fork note:** This fork includes [Veldkornet's shared Zeroconf fix](https://github.com/Manantra/ha-infuse/pull/9), preventing Infuse lookups from shutting down Home Assistant's shared Bonjour service. It cannot restart Infuse's own API when that API is not running.
 
 ## Features
 
@@ -30,12 +36,12 @@
 
 ## Installation & setup
 
-1. **Install the integration.** In **Home Assistant 2026.11+**, open **Settings → Marketplace**, search for **Infuse Now Playing** and install it. On **Home Assistant 2026.10 or older**, use **HACS** and search for the same integration. [Open the Marketplace listing](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Manantra&repository=ha-infuse&category=integration).
+1. **Install this fork.** Add `https://github.com/koburg/ha-infuse` as a custom **Integration** repository in Marketplace/HACS and select its `main` branch. The [original Marketplace listing](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Manantra&repository=ha-infuse&category=integration) is the upstream version, not this fork.
 2. **Restart Home Assistant.** Open Infuse on your device and enable **Now Playing API** in Infuse's playback settings.
 3. **Add your device.** Go to **Settings → Devices & services** and confirm the discovered **Infuse Now Playing** device, or select **Add integration → Infuse Now Playing**. If discovery is unavailable, choose manual setup and enter the current host/IP and API port.
 4. **Start playing something.** Your new media player and sensors appear in Home Assistant. Add either built-in card to a dashboard if you'd like a visual overview.
 
-**Can't find the integration?** Add `https://github.com/Manantra/ha-infuse` as a custom **Integration** repository in Marketplace/HACS. For a fully manual installation, copy `custom_components/infuse` into your Home Assistant `custom_components` directory and restart.
+**Can't find the integration?** In Marketplace/HACS, search for **Infuse Now Playing** after adding this fork. For a fully manual installation, copy this fork's `custom_components/infuse` into your Home Assistant `custom_components` directory and restart.
 
 <a id="migrating-from-the-former-separate-cards-repository"></a>
 
