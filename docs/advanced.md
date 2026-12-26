@@ -43,7 +43,7 @@ For `lovelace: resource_mode: yaml`, manually add one module entry in `configura
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.1
+    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.2
       type: module
 ```
 

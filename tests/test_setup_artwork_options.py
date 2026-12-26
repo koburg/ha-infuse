@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import sys
 from types import ModuleType, SimpleNamespace
 
@@ -363,6 +364,73 @@ async def test_old_bonjour_announcement_cannot_undo_manual_reconfigure(flow_modu
     assert result == {"type": "abort", "reason": "already_configured"}
     assert entry.data == {"host": "192.168.1.3", "port": 59003}
     assert called == ["service:original._infuse-np._tcp.local."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("direct_endpoint", "fresh_endpoint", "expected_source"),
+    [
+        (("192.0.2.1", 1234), None, "unicast"),
+        (None, ("192.0.2.1", 1234), "multicast"),
+        (None, None, "original announcement"),
+    ],
+)
+async def test_discovery_logs_received_and_resolution_without_identifiers(
+    flow_module, monkeypatch, caplog, direct_endpoint, fresh_endpoint, expected_source,
+):
+    flow = flow_module.InfuseConfigFlow()
+    flow.context = {}
+
+    async def direct(*_args):
+        return direct_endpoint
+
+    async def fresh(*_args, **_kwargs):
+        return fresh_endpoint
+
+    monkeypatch.setattr(flow_module, "async_resolve_unicast", direct)
+    monkeypatch.setattr(flow_module, "async_resolve_endpoint", fresh)
+    caplog.set_level(logging.DEBUG, logger=flow_module.__name__)
+    result = await flow.async_step_zeroconf(SimpleNamespace(
+        host="192.0.2.1", port=1234, name="Private device._infuse-np._tcp.local.",
+    ))
+
+    assert result["type"] == "form"
+    assert "Infuse Zeroconf discovery received" in caplog.text
+    assert f"Infuse discovery endpoint source: {expected_source}" in caplog.text
+    assert "Infuse discovery confirmation form displayed" in caplog.text
+    assert "Private device" not in caplog.text
+    assert "192.0.2.1" not in caplog.text
+    assert "1234" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [None, "cannot_connect"])
+async def test_discovery_logs_confirmation_result_without_credentials(
+    flow_module, monkeypatch, caplog, error,
+):
+    flow = flow_module.InfuseConfigFlow()
+    flow._discovered = {
+        "host": "192.0.2.1", "port": 1234, "name": "Private device",
+        "discovery_name": "Private device._infuse-np._tcp.local.",
+    }
+
+    async def no_fresh(*_args, **_kwargs):
+        return None
+
+    async def validate(*_args):
+        return error
+
+    monkeypatch.setattr(flow_module, "async_resolve_endpoint", no_fresh)
+    monkeypatch.setattr(flow, "_test_connection", validate)
+    caplog.set_level(logging.DEBUG, logger=flow_module.__name__)
+    result = await flow.async_step_confirm({"tmdb_token": "private-token"})
+
+    assert result["type"] == ("form" if error else "create_entry")
+    expected = f"failed: {error}" if error else "succeeded"
+    assert f"Infuse discovery validation {expected}" in caplog.text
+    assert "private-token" not in caplog.text
+    assert "Private device" not in caplog.text
+    assert "192.0.2.1" not in caplog.text
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,12 @@
 
 Most connection problems come down to Infuse not exposing its **Now Playing API** at the advertised address and port. This guide separates what you can check in Home Assistant from limitations of Infuse or the local network.
 
+## Debugging automatic discovery
+
+Enable debug logging for `custom_components.infuse` using Home Assistant's [logger action](https://www.home-assistant.io/actions/logger.set_level/), then open Infuse with its Now Playing API enabled. The log reports when Home Assistant sends an Infuse Zeroconf announcement to the integration, how the endpoint is resolved, and whether confirmation succeeds. These setup messages do not include device names, addresses, ports, or artwork tokens.
+
+The integration cannot log an announcement that Home Assistant never forwards to it. If no Infuse discovery message appears, also check Home Assistant's [Zeroconf Browser](https://www.home-assistant.io/integrations/zeroconf/#zeroconf-browser) and Zeroconf debug logs. Review logs for sensitive information before sharing them.
+
 ## The integration is discovered, but setup says “Infuse not reachable”
 
 A discovery prompt can remain visible while an Apple TV is asleep or Infuse has been suspended. **Discovery does not guarantee the API is currently reachable.** Infuse advertises a **dynamic TCP port** through Bonjour (`_infuse-np._tcp.local.`), and an old advertisement may outlive the listener.

@@ -18,7 +18,7 @@
     "custom_components.infuse"
   ],
   "requirements": [],
-  "version": "0.3.1",
+  "version": "0.3.2",
   "zeroconf": [
     "_infuse-np._tcp.local."
   ]

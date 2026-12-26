@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import aiohttp
 import voluptuous as vol
 
@@ -21,6 +23,8 @@ from .const import (
 )
 from .model import InfuseInvalidResponse
 from .unicast_discovery import async_resolve_unicast
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _initial_artwork_options(user_input: dict) -> dict[str, str]:
@@ -97,6 +101,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_zeroconf(self, discovery_info) -> FlowResult:
         """Auto-discover service; port is ephemeral and must come from the SRV record."""
+        _LOGGER.debug("Infuse Zeroconf discovery received")
         host = discovery_info.host
         port = discovery_info.port
         name = discovery_info.name.split("._infuse-np._tcp.")[0]
@@ -110,14 +115,18 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             and current.data.get(CONF_PORT) == port
             for current in self._async_current_entries()
         ):
+            _LOGGER.debug("Infuse discovery ignored: endpoint already configured")
             return self.async_abort(reason="already_configured")
         existing = await self.async_set_unique_id(f"service:{discovery_info.name.lower()}")
         if existing is not None and not existing.data.get(CONF_DISCOVERY_NAME):
             # A discovered entry may have been manually reconfigured to a new
             # host. A late old mDNS broadcast must never overwrite that choice.
+            _LOGGER.debug("Infuse discovery ignored: entry was manually reconfigured")
             return self.async_abort(reason="already_configured")
         # Our config entry update listener already schedules a reload. Asking
         # HA to schedule another one is deprecated from Core 2026.12.
+        if existing is not None:
+            _LOGGER.debug("Infuse discovery updates an existing entry")
         self._abort_if_unique_id_configured(
             updates={CONF_HOST: host, CONF_PORT: port}, reload_on_update=False,
         )
@@ -126,6 +135,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_confirm(self, user_input: dict | None = None) -> FlowResult:
         if not self._discovered:
+            _LOGGER.debug("Infuse confirmation aborted: discovery information missing")
             return self.async_abort(reason="not_supported")
         errors: dict[str, str] = {}
         info = self._discovered
@@ -145,6 +155,10 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self.hass, info[CONF_DISCOVERY_NAME], original[0], fresh=True,
             )
         preferred = direct or fresh or original
+        _LOGGER.debug(
+            "Infuse discovery endpoint source: %s",
+            "unicast" if direct else "multicast" if fresh else "original announcement",
+        )
         info[CONF_HOST], info[CONF_PORT] = preferred
 
         if user_input is not None:
@@ -160,16 +174,20 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if fresh is not None and fresh != preferred:
                     fresh_error = await self._test_connection(*fresh)
                     if not fresh_error:
+                        _LOGGER.debug("Infuse discovery validation succeeded with multicast fallback")
                         preferred = fresh
                         error = None
             if error and original not in {preferred, fresh}:
                 original_error = await self._test_connection(*original)
                 if not original_error:
+                    _LOGGER.debug("Infuse discovery validation succeeded with original announcement")
                     preferred = original
                     error = None
             if error:
+                _LOGGER.debug("Infuse discovery validation failed: %s", error)
                 errors["base"] = error
             else:
+                _LOGGER.debug("Infuse discovery validation succeeded")
                 info[CONF_HOST], info[CONF_PORT] = preferred
                 return self.async_create_entry(
                     title=info[CONF_NAME],
@@ -178,6 +196,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
         # Step titles and descriptions use description_placeholders; the discovery
         # flow's title_placeholders only apply to the flow title in the UI.
+        _LOGGER.debug("Infuse discovery confirmation form displayed")
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({
