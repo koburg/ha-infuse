@@ -7,7 +7,7 @@ const INFUSE_HA_THEME = `
     box-shadow: var(--ha-card-box-shadow, none);
   }
   .brand b, .brand em, .accent, .eyebrow, .details, .profile, .posterempty {
-    color: var(--primary-color, #03a9f4);
+    color: var(--primary-text-color, #212121);
   }
   .sub, .subtitle, .times, .bottom, .stat small, .status, .count {
     color: var(--secondary-text-color, #727272);
@@ -19,10 +19,11 @@ const INFUSE_NOW_PLAYING_HA_THEME = `
   .hero { background: var(--secondary-background-color, var(--primary-background-color, #fafafa)); }
   .hero:after { background: linear-gradient(transparent 15%, var(--card-background-color, var(--primary-background-color, #fff))); }
   .brand, .device {
-    background: var(--card-background-color, var(--primary-background-color, #fff));
+    background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color, #fff)));
     color: var(--primary-text-color, #212121);
   }
   .brand { border-radius: 12px; padding: 5px 8px; }
+  .content { background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color, #fff))); }
   .stat {
     background: var(--secondary-background-color, var(--primary-background-color, #fafafa));
     border-color: var(--divider-color, #ddd);
@@ -36,7 +37,7 @@ const INFUSE_HOUSEHOLD_HA_THEME = `
   }
   .entry:focus-visible { outline-color: var(--primary-color, #03a9f4); }
   .poster { background: var(--card-background-color, var(--primary-background-color, #fff)); }
-  .status.live { color: var(--success-color, var(--primary-color, #03a9f4)); }
+  .status.live { color: var(--primary-text-color, #212121); }
 `;
 
 function infuseLanguage(language) {
