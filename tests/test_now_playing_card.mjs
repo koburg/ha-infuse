@@ -3,11 +3,22 @@ import assert from 'node:assert/strict';
 
 const registry = new Map();
 class FakeShadow {
-  constructor() { this._html = ''; this.controls = []; }
-  set innerHTML(value) { this._html = value; this.controls = []; }
+  constructor() { this._html = ''; this.controls = []; this.styles = []; }
+  set innerHTML(value) { this._html = value; this.controls = []; this.styles = []; }
   get innerHTML() { return this._html; }
+  append(style) { this.styles.push(style.textContent); }
   querySelector(selector) {
     if (selector === 'button.details') return {onclick: null};
+    if (selector === 'input[data-theme]') {
+      const match = this.innerHTML.match(/<input type="checkbox" data-theme (checked)?>/);
+      if (!match) return null;
+      const input = {
+        dataset: {theme: ''}, checked: Boolean(match[1]), listeners: {},
+        addEventListener(type, cb) {this.listeners[type] = cb;},
+      };
+      this.controls.push(input);
+      return input;
+    }
     if (selector === 'ha-entity-picker') {
       if (!this.innerHTML.includes('<ha-entity-picker ')) return null;
       const picker = {
@@ -42,7 +53,7 @@ globalThis.customElements = {
   get(name) {return registry.get(name);},
   define(name, constructor) {registry.set(name, constructor);},
 };
-globalThis.document = {createElement(name) {return new (registry.get(name))();}};
+globalThis.document = {createElement(name) {return name === 'style' ? {textContent: ''} : new (registry.get(name))();}};
 globalThis.CustomEvent = class {
   constructor(type, options) {this.type = type; Object.assign(this, options);}
 };
@@ -120,6 +131,42 @@ test('false/true boolean options, and not strings, are accepted', () => {
     const element = new Card();
     assert.throws(() => element.setConfig({entity: ENTITY, show_status: value}), /show_status must be true or false/);
   }
+});
+
+test('Home Assistant theme is opt-in and accepts only booleans', () => {
+  assert.equal(card().shadowRoot.styles.length, 0);
+  assert.equal(card({use_ha_theme: false}).shadowRoot.styles.length, 0);
+  const themed = card({use_ha_theme: true});
+  assert.equal(themed.shadowRoot.styles.length, 1);
+  assert.match(themed.shadowRoot.styles[0], /var\(--primary-text-color/);
+  assert.match(themed.shadowRoot.styles[0], /\.hero:after/);
+  assert.equal(themed.getGridOptions().rows, 'auto');
+  for (const value of ['true', 1, null]) {
+    assert.throws(() => card({use_ha_theme: value}), /use_ha_theme must be true or false/);
+  }
+});
+
+test('theme switch preserves options and follows editor language', () => {
+  const editor = Card.getConfigElement();
+  const original = {type: 'custom:infuse-now-playing-card', entity: ENTITY, title: 'TV', show_status: false};
+  editor.setConfig(original);
+  editor.hass = {language: 'da-DK'};
+  assert.match(editor.shadowRoot.innerHTML, /Brug Home Assistant-tema/);
+  let input = editor.shadowRoot.controls.find(control => control.dataset?.theme === '');
+  assert.equal(input.checked, false);
+  input.checked = true;
+  input.listeners.change();
+  assert.deepEqual(editor.events.at(-1).detail.config, {...original, use_ha_theme: true});
+  editor.setConfig(editor.events.at(-1).detail.config);
+  input = editor.shadowRoot.controls.find(control => control.dataset?.theme === '');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.listeners.change();
+  assert.deepEqual(editor.events.at(-1).detail.config, original);
+  editor.hass = {language: 'de'};
+  assert.match(editor.shadowRoot.innerHTML, /Home-Assistant-Design verwenden/);
+  editor.hass = {language: 'en'};
+  assert.match(editor.shadowRoot.innerHTML, /Use Home Assistant theme/);
 });
 
 test('visual editor shows three switches localized into German', () => {

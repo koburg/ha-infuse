@@ -1,8 +1,73 @@
+const INFUSE_HA_THEME = `
+  .card {
+    background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color, #fff)));
+    color: var(--primary-text-color, #212121);
+    border-color: var(--ha-card-border-color, var(--divider-color, #ddd));
+    border-radius: var(--ha-card-border-radius, 12px);
+    box-shadow: var(--ha-card-box-shadow, none);
+  }
+  .brand b, .brand em, .accent, .eyebrow, .details, .profile, .posterempty {
+    color: var(--primary-color, #03a9f4);
+  }
+  .sub, .subtitle, .times, .bottom, .stat small, .status, .count {
+    color: var(--secondary-text-color, #727272);
+  }
+  .track { background: var(--divider-color, #ddd); }
+  .fill { background: var(--primary-color, #03a9f4); }
+`;
+const INFUSE_NOW_PLAYING_HA_THEME = `
+  .hero { background: var(--secondary-background-color, var(--primary-background-color, #fafafa)); }
+  .hero:after { background: linear-gradient(transparent 15%, var(--card-background-color, var(--primary-background-color, #fff))); }
+  .brand, .device {
+    background: var(--card-background-color, var(--primary-background-color, #fff));
+    color: var(--primary-text-color, #212121);
+  }
+  .brand { border-radius: 12px; padding: 5px 8px; }
+  .stat {
+    background: var(--secondary-background-color, var(--primary-background-color, #fafafa));
+    border-color: var(--divider-color, #ddd);
+  }
+`;
+const INFUSE_HOUSEHOLD_HA_THEME = `
+  .count { border-color: var(--divider-color, #ddd); }
+  .entry, .entry:hover {
+    background: var(--secondary-background-color, var(--primary-background-color, #fafafa));
+    border-color: var(--divider-color, #ddd);
+  }
+  .entry:focus-visible { outline-color: var(--primary-color, #03a9f4); }
+  .poster { background: var(--card-background-color, var(--primary-background-color, #fff)); }
+  .status.live { color: var(--success-color, var(--primary-color, #03a9f4)); }
+`;
+
+function infuseLanguage(language) {
+  return language?.startsWith("de") ? "de" : language?.startsWith("da") ? "da" : "en";
+}
+
+function applyInfuseTheme(shadowRoot, styles) {
+  const style = document.createElement("style");
+  style.textContent = INFUSE_HA_THEME + styles;
+  shadowRoot.append(style);
+}
+
+function addInfuseThemeOption(editor, language) {
+  const label = language === "da" ? "Brug Home Assistant-tema"
+    : language === "de" ? "Home-Assistant-Design verwenden" : "Use Home Assistant theme";
+  editor.shadowRoot.innerHTML += '<label style="display:flex;align-items:center;gap:12px;margin:16px 0;cursor:pointer"><input type="checkbox" data-theme '
+    + (editor._config.use_ha_theme === true ? 'checked' : '') + '><span>' + label + '</span></label>';
+  const input = editor.shadowRoot.querySelector("input[data-theme]");
+  input.addEventListener("change", () => {
+    const config = {...editor._config};
+    if (input.checked) config.use_ha_theme = true;
+    else delete config.use_ha_theme;
+    editor._emitConfig(config);
+  });
+}
+
 class InfuseNowPlayingCard extends HTMLElement {
   constructor() { super(); this.attachShadow({mode:"open"}); }
   setConfig(config) {
     if (!config?.entity?.startsWith("media_player.")) throw Error("Choose an Infuse media_player entity");
-    for (const option of ["show_status", "show_progress", "show_remaining"]) {
+    for (const option of ["show_status", "show_progress", "show_remaining", "use_ha_theme"]) {
       if (config[option] !== undefined && typeof config[option] !== "boolean") {
         throw Error(option + " must be true or false");
       }
@@ -63,6 +128,7 @@ class InfuseNowPlayingCard extends HTMLElement {
     }
     const statsHtml = stats.length ? '<div class="stats">'+stats.join("")+'</div>' : '';
     this.shadowRoot.innerHTML='<style>:host{display:block}*{box-sizing:border-box}.card{background:linear-gradient(155deg,#232c3b,#12161e 65%);color:#f4f5f8;border:1px solid #ffffff18;border-radius:24px;overflow:hidden;font-family:var(--primary-font-family,system-ui);box-shadow:0 10px 30px #0002}.hero{height:215px;position:relative;background:radial-gradient(ellipse at 65% 10%,#77491f,#121a26 75%)}.art{width:100%;height:100%;object-fit:cover;opacity:.68}.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 15%,#141a25)}.brand{position:absolute;z-index:1;left:22px;top:22px;font-size:21px;font-weight:750}.brand b,.accent{color:#f1a248}.device{position:absolute;z-index:1;top:22px;right:20px;border-radius:18px;padding:6px 10px;background:#121820bc;font-size:12px}.content{position:relative;margin-top:-57px;padding:0 22px 23px;z-index:2}.eyebrow{color:#f1a248;font-size:11px;font-weight:750;letter-spacing:2px;text-transform:uppercase}.title{font-size:clamp(22px,5vw,31px);font-weight:800;margin:9px 0 4px;line-height:1.2}.sub{color:#bac2cd;font-size:13px}.track{height:5px;border-radius:5px;background:#ffffff27;overflow:hidden;margin:24px 0 8px}.fill{height:100%;background:linear-gradient(90deg,#e47f35,#f9b655)}.times{display:flex;justify-content:space-between;color:#b6bfcc;font-size:12px;font-variant-numeric:tabular-nums}.stats{display:flex;gap:10px;margin-top:22px}.stat{flex:1;text-align:center;border:1px solid #ffffff13;background:#ffffff0d;border-radius:13px;padding:12px 5px}.stat small{display:block;color:#a5b2c3;margin-bottom:6px}.stat strong{font-size:13px}.details{cursor:pointer;margin-top:20px;border:0;background:transparent;color:#f3ab59;text-decoration:underline;text-underline-offset:4px;font:inherit;font-size:12px;padding:0}@media(max-width:420px){.content{padding:0 15px 18px}.brand{left:15px}.device{right:15px}}</style><article class="card"><div class="hero">'+image+'<span class="brand"><b>▶</b> Infuse</span><span class="device">'+safe(this.config.title||a.friendly_name||this.config.entity)+'</span></div><div class="content"><div class="eyebrow">'+safe(label)+'</div><h2 class="title">'+safe(title)+'</h2><div class="sub">'+safe(subtitle)+'</div><div class="track"><div class="fill" style="width:'+percent+'%"></div></div><div class="times"><span>'+InfuseNowPlayingCard.clock(active?position:NaN)+'</span><span>'+InfuseNowPlayingCard.clock(active&&duration?duration-position:NaN)+'</span></div>'+statsHtml+'<button class="details" type="button">'+(de?"Gerätedetails anzeigen":"View device details")+'</button></div></article>';
+    if (this.config.use_ha_theme) applyInfuseTheme(this.shadowRoot, INFUSE_NOW_PLAYING_HA_THEME);
     this.shadowRoot.querySelector("button.details").onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:this.config.entity}}));
   }
 }
@@ -72,7 +138,7 @@ class InfuseNowPlayingCardEditor extends HTMLElement {
   setConfig(config) { this._config = {...config}; this.render(); }
   set hass(value) {
     this._hass = value;
-    const language = (value?.language || "en").startsWith("de") ? "de" : "en";
+    const language = infuseLanguage(value?.language);
     // Home Assistant refreshes hass frequently. Do not destroy the picker
     // while its search popup is open or the user is typing a title.
     if (this._config && this._renderedLanguage !== language) this.render();
@@ -80,8 +146,9 @@ class InfuseNowPlayingCardEditor extends HTMLElement {
   }
   render() {
     if (!this._config) return;
-    const de = (this._hass?.language || "en").startsWith("de");
-    this._renderedLanguage = de ? "de" : "en";
+    const language = infuseLanguage(this._hass?.language);
+    const de = language === "de";
+    this._renderedLanguage = language;
     const options = [
       ["show_status", "Status"],
       ["show_progress", de ? "Fortschritt" : "Progress"],
@@ -89,6 +156,7 @@ class InfuseNowPlayingCardEditor extends HTMLElement {
     ];
     const escape = InfuseNowPlayingCard.escape;
     this.shadowRoot.innerHTML = '<style>:host{display:block;font-family:var(--primary-font-family,system-ui)}.fields{display:grid;gap:16px}.field{display:grid;gap:5px}.field>span{font-size:14px}.field input{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid var(--divider-color,#a9a9a9);border-radius:8px;background:var(--card-background-color,transparent);color:var(--primary-text-color,inherit);font:inherit}.header{font-size:14px;font-weight:600;margin:20px 0 9px}.option{display:flex;gap:12px;align-items:center;padding:9px 0;cursor:pointer}.option input{width:18px;height:18px;accent-color:var(--primary-color,#ed933a);cursor:pointer}.description{color:var(--secondary-text-color,#777);font-size:12px;margin-top:8px}</style><div class="fields"><div class="field"><ha-entity-picker id="infuse-entity" label="'+(de ? "Media-Player-Entität" : "Media player entity")+'" show-entity-id required></ha-entity-picker></div><label class="field"><span>'+ (de ? "Anzeigename (optional)" : "Title (optional)") +'</span><input data-field="title" type="text" value="'+escape(this._config.title || "")+'"></label></div><div class="header">'+(de ? "Untere Infokacheln anzeigen" : "Show bottom info tiles")+'</div>'+options.map(([key,label])=>'<label class="option"><input type="checkbox" data-option="'+key+'" '+(this._config[key] !== false ? 'checked' : '')+'><span>'+label+'</span></label>').join("")+'<div class="description">'+(de ? "Alle drei Kacheln sind standardmäßig sichtbar. Fortschrittsbalken, Zeiten und Wiedergabestatus oben bleiben unverändert." : "All three tiles are enabled by default. The progress bar, times and playback status above them are unchanged.")+'</div>';
+    addInfuseThemeOption(this, language);
     const picker = this.shadowRoot.querySelector("ha-entity-picker");
     this._entityPicker = picker;
     if (picker) {
@@ -135,6 +203,7 @@ class InfuseHouseholdCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});}
   setConfig(config){
     if(!Array.isArray(config?.entities)||!config.entities.length||config.entities.some(v=>!v.startsWith("media_player."))) throw Error("Supply entities: [media_player...]");
+    if(config.use_ha_theme!==undefined&&typeof config.use_ha_theme!=="boolean") throw Error("use_ha_theme must be true or false");
     this.config=config;this.render();
   }
   set hass(value){this._hass=value;this.render();}
@@ -169,6 +238,7 @@ class InfuseHouseholdCard extends HTMLElement {
       return '<button class="entry" data-id="'+safe(id)+'"><div class="poster">'+picture+'</div><div class="info"><div class="row"><strong>'+safe(a.friendly_name||id)+'</strong><span class="status '+(s==="playing"?"live":"")+'">'+safe(label)+'</span></div><div class="title">'+safe(title)+'</div><div class="subtitle">'+safe(subtitle)+'</div><div class="track"><div class="fill" style="width:'+percent+'%"></div></div><div class="bottom"><span>'+InfuseHouseholdCard.clock(active?position:NaN)+' / '+InfuseHouseholdCard.clock(active&&duration?duration:NaN)+'</span><span>'+percent+'%</span></div>'+profile+'</div></button>';
     });
     this.shadowRoot.innerHTML='<style>:host{display:block}*{box-sizing:border-box}.card{background:linear-gradient(150deg,#222b37,#121720);border:1px solid #ffffff17;border-radius:22px;padding:20px;color:#f5f6f9;font-family:var(--primary-font-family,system-ui);box-shadow:0 8px 26px #0002}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}.brand{font-size:23px;font-weight:750;letter-spacing:-.5px}.brand em{font-style:normal;color:#f3a54a}.count{font-size:12px;color:#bac5d3;padding:8px 11px;border:1px solid #ffffff20;border-radius:999px}.entries{display:grid;gap:11px}.entry{display:flex;align-items:stretch;text-align:left;gap:16px;background:#ffffff0a;color:inherit;border:1px solid #ffffff15;border-radius:15px;padding:12px;width:100%;cursor:pointer;font:inherit}.entry:hover{background:#ffffff12}.entry:focus-visible{outline:2px solid #f3a54a}.poster{width:75px;min-width:75px;min-height:105px;background:#293443;border-radius:9px;overflow:hidden;display:grid;place-items:center}.poster img{height:100%;width:100%;object-fit:cover}.posterempty{font-size:25px;color:#f3a54a}.info{flex:1;min-width:0}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.status{font-size:11px;color:#aeb8c5;white-space:nowrap}.status.live{color:#8ce4a6}.title{font-weight:700;font-size:17px;margin:9px 0 4px;overflow-wrap:anywhere}.subtitle{color:#aeb8c5;font-size:12px;overflow-wrap:anywhere}.track{height:4px;background:#ffffff20;border-radius:3px;margin:16px 0 7px;overflow:hidden}.fill{height:100%;background:linear-gradient(90deg,#e58335,#f9b756)}.bottom{display:flex;justify-content:space-between;color:#aeb8c5;font-variant-numeric:tabular-nums;font-size:11px}.profile{color:#f3a54a;margin-top:7px;font-size:11px}@media(max-width:420px){.card{padding:14px}.poster{width:58px;min-width:58px;min-height:86px}.entry{gap:10px;padding:10px}.title{font-size:14px}}</style><section class="card"><div class="head"><div class="brand"><em>▶</em> '+safe(this.config.title||"Infuse")+'</div><span class="count">'+playing+' '+(de?"aktiv":"playing")+' · '+paused+' '+(de?"pausiert":"paused")+'</span></div><div class="entries">'+entries.join("")+'</div></section>';
+    if(this.config.use_ha_theme)applyInfuseTheme(this.shadowRoot,INFUSE_HOUSEHOLD_HA_THEME);
     this.shadowRoot.querySelectorAll("button.entry").forEach(button=>button.onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:button.dataset.id}})));
   }
   connectedCallback(){this.timer=setInterval(()=>this.render(),1000);}
@@ -183,7 +253,7 @@ class InfuseHouseholdCardEditor extends HTMLElement {
   }
   set hass(value){
     this._hass=value;
-    const language=(value?.language||"en").startsWith("de")?"de":"en";
+    const language=infuseLanguage(value?.language);
     // HA passes new hass snapshots several times a second. Keep picker popups
     // and text focus intact instead of replacing the editor DOM each time.
     if(this._config&&this._renderedLanguage!==language)this.render();
@@ -191,8 +261,9 @@ class InfuseHouseholdCardEditor extends HTMLElement {
   }
   render(){
     if(!this._config)return;
-    const de=(this._hass?.language||"en").startsWith("de");
-    this._renderedLanguage=de?"de":"en";
+    const language=infuseLanguage(this._hass?.language);
+    const de=language==="de";
+    this._renderedLanguage=language;
     const safe=InfuseHouseholdCard.escape;
     const players=this._config.entities;
     const row=(id,index)=>'<div class="device-row" data-row="'+index+'">'
@@ -213,6 +284,7 @@ class InfuseHouseholdCardEditor extends HTMLElement {
       +players.map(row).join("")
       +'<div class="add-row"><ha-entity-picker data-add label="'+(de?"Gerät hinzufügen":"Add a device")+'" show-entity-id></ha-entity-picker><div class="hint">'+(de?"Wähle einen weiteren Media Player aus. Die Geräte werden in dieser Reihenfolge angezeigt.":"Choose another media player. Devices appear in the order shown above.")+'</div></div>'
       +'<p class="hint">'+(de?"Externe Profilsensoren sind optional und stammen nicht aus der Infuse-API.":"External profile sensors are optional and are not provided by the Infuse API.")+'</p>';
+    addInfuseThemeOption(this,language);
     const title=this.shadowRoot.querySelector('input[data-title]');
     title?.addEventListener('change',()=>{
       const value=title.value.trim();

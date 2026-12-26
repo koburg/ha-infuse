@@ -3,10 +3,17 @@ import assert from 'node:assert/strict';
 
 const registry = new Map();
 class ShadowStub {
-  constructor() {this._html='';this.controls=[];}
-  set innerHTML(html){this._html=html;this.controls=[];}
+  constructor() {this._html='';this.controls=[];this.styles=[];}
+  set innerHTML(html){this._html=html;this.controls=[];this.styles=[];}
   get innerHTML(){return this._html;}
+  append(style){this.styles.push(style.textContent);}
   querySelector(query){
+    if(query==='input[data-theme]'){
+      const m=this._html.match(/<input type="checkbox" data-theme (checked)?>/);
+      if(!m)return null;
+      const input={dataset:{theme:''},checked:Boolean(m[1]),listeners:{},addEventListener(type,cb){this.listeners[type]=cb;}};
+      this.controls.push(input);return input;
+    }
     if(query==='input[data-title]'){
       const m=this._html.match(/<input data-title type="text" value="([^"]*)"/);
       if(!m)return null;
@@ -47,7 +54,7 @@ class FakeElement {
 }
 globalThis.HTMLElement=FakeElement;
 globalThis.window={customCards:[]};
-globalThis.document={createElement(name){return new (registry.get(name))();}};
+globalThis.document={createElement(name){return name==='style'?{textContent:''}:new (registry.get(name))();}};
 globalThis.customElements={get(name){return registry.get(name);},define(name,cls){registry.set(name,cls);}};
 globalThis.CustomEvent=class{constructor(type,opts){this.type=type;Object.assign(this,opts);}};
 await import('../custom_components/infuse/www/infuse-dashboard-cards.js');
@@ -215,6 +222,43 @@ test('existing household playback rendering is unchanged',()=>{
   assert.match(html,/Eine Stadt/);
   assert.match(html,/Externes Profil: Gast/);
   assert.match(html,/Keine Wiedergabe/);
+});
+
+test('household theme is opt-in and accepts only booleans',()=>{
+  const render=use_ha_theme=>{
+    const card=new Card();
+    card.setConfig({entities:[A],...(use_ha_theme===undefined?{}:{use_ha_theme})});
+    card.hass={language:'en',states:{[A]:{state:'playing',attributes:{media_title:'Movie'}}}};
+    return card;
+  };
+  assert.equal(render().shadowRoot.styles.length,0);
+  assert.equal(render(false).shadowRoot.styles.length,0);
+  const themed=render(true);
+  assert.equal(themed.shadowRoot.styles.length,1);
+  assert.match(themed.shadowRoot.styles[0],/var\(--primary-text-color/);
+  assert.match(themed.shadowRoot.styles[0],/\.status\.live/);
+  for(const value of ['true',1,null])assert.throws(()=>render(value),/use_ha_theme must be true or false/);
+});
+
+test('household theme switch preserves entities, profiles and other settings',()=>{
+  const extra={title:'Home',profile_entities:{[A]:'sensor.a'},other:'preserved'};
+  const e=editor([A,B],extra);
+  const original={type:'custom:infuse-household-card',entities:[A,B],...extra};
+  e.hass={language:'da-DK',states:{}};
+  assert.match(e.shadowRoot.innerHTML,/Brug Home Assistant-tema/);
+  let input=e.shadowRoot.controls.find(c=>c.dataset?.theme==='');
+  assert.equal(input.checked,false);
+  input.checked=true;input.listeners.change();
+  assert.deepEqual(config(e),{...original,use_ha_theme:true});
+  e.setConfig(config(e));
+  input=e.shadowRoot.controls.find(c=>c.dataset?.theme==='');
+  assert.equal(input.checked,true);
+  input.checked=false;input.listeners.change();
+  assert.deepEqual(config(e),original);
+  e.hass={language:'de',states:{}};
+  assert.match(e.shadowRoot.innerHTML,/Home-Assistant-Design verwenden/);
+  e.hass={language:'en',states:{}};
+  assert.match(e.shadowRoot.innerHTML,/Use Home Assistant theme/);
 });
 
 test('profile sensor has accessible help in German for every device',()=>{

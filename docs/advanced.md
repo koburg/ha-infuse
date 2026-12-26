@@ -33,6 +33,8 @@ The **Infuse Household** card's visual editor supports adding, removing and reor
 
 The card types are `custom:infuse-now-playing-card` and `custom:infuse-household-card`. A legacy card migration does not require editing existing YAML; see [Migration](migration.md).
 
+Both cards retain their original Infuse appearance by default. To follow the current Home Assistant theme instead, enable **Use Home Assistant theme** in the card's visual editor, or set `use_ha_theme: true` in its YAML. The choice is independent for each card. Disable it or remove the option to restore the original appearance.
+
 The Now Playing card uses automatic height in sections views so its content does not overlap the next card. If an existing card has a fixed `grid_options.rows`, remove that override to use automatic height.
 
 ## Dashboard resource registration
