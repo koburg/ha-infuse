@@ -1,4 +1,8 @@
-# Advanced setup and options
+---
+title: Advanced setup and options
+---
+
+## Advanced setup and options
 
 [← Back to README](../README.md) · [Troubleshooting](troubleshooting.md) · [Migration](migration.md)
 
@@ -39,7 +43,7 @@ For `lovelace: resource_mode: yaml`, manually add one module entry in `configura
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.2.15
+    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.0
       type: module
 ```
 

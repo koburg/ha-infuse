@@ -1,4 +1,8 @@
-# Migrating from the former standalone dashboard cards
+---
+title: Migrating from the former standalone dashboard cards
+---
+
+## Migrating from the former standalone dashboard cards
 
 [← Back to README](../README.md) · [Advanced setup](advanced.md)
 
@@ -31,7 +35,7 @@ Home Assistant does not let the integration automatically edit `configuration.ya
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.2.15
+    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.0
       type: module
 ```
 
