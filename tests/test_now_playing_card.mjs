@@ -81,7 +81,7 @@ test('existing cards render all three tiles by default', () => {
   assert.match(element.shadowRoot.innerHTML, /class="stat"><small>Status/);
   assert.match(element.shadowRoot.innerHTML, /class="stat"><small>Fortschritt/);
   assert.match(element.shadowRoot.innerHTML, /class="stat"><small>Restzeit/);
-  assert.equal(element.getGridOptions().rows, 5);
+  assert.equal(element.getGridOptions().rows, 'auto');
 });
 
 test('all eight combinations of three independently toggleable tiles', () => {
@@ -93,7 +93,7 @@ test('all eight combinations of three independently toggleable tiles', () => {
     assert.equal(countTiles(element), count, JSON.stringify(config));
     assert.equal(element.shadowRoot.innerHTML.includes('<div class="stats">'), count !== 0);
     assert.equal(element.getCardSize(), count ? 5 : 4);
-    assert.equal(element.getGridOptions().rows, count ? 5 : 4);
+    assert.equal(element.getGridOptions().rows, 'auto');
     assert.equal(element.shadowRoot.innerHTML.includes('class="stat"><small>Status'), config.show_status);
     assert.equal(element.shadowRoot.innerHTML.includes('class="stat"><small>Fortschritt'), config.show_progress);
     assert.equal(element.shadowRoot.innerHTML.includes('class="stat"><small>Restzeit'), config.show_remaining);

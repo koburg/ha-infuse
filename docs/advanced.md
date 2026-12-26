@@ -33,6 +33,8 @@ The **Infuse Household** card's visual editor supports adding, removing and reor
 
 The card types are `custom:infuse-now-playing-card` and `custom:infuse-household-card`. A legacy card migration does not require editing existing YAML; see [Migration](migration.md).
 
+The Now Playing card uses automatic height in sections views so its content does not overlap the next card. If an existing card has a fixed `grid_options.rows`, remove that override to use automatic height.
+
 ## Dashboard resource registration
 
 The integration serves `/api/infuse/cards/infuse-dashboard-cards.js` and automatically registers its versioned module in Home Assistant's **storage resource mode**. There is no need to copy JavaScript into `/config/www/` or install an additional plugin.
@@ -43,7 +45,7 @@ For `lovelace: resource_mode: yaml`, manually add one module entry in `configura
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.2
+    - url: /api/infuse/cards/infuse-dashboard-cards.js?v=0.3.3
       type: module
 ```
 

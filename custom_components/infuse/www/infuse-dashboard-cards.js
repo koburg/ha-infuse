@@ -16,7 +16,7 @@ class InfuseNowPlayingCard extends HTMLElement {
     return {entity: available.find(id => id.includes("infuse")) || available[0] || "media_player.select_entity"};
   }
   getCardSize() { return this._hasStats() ? 5 : 4; }
-  getGridOptions() { return {columns:12, rows:this._hasStats()?5:4, min_columns:6}; }
+  getGridOptions() { return {columns:12, rows:"auto", min_columns:6}; }
   _hasStats() {
     return !this.config || ["show_status", "show_progress", "show_remaining"].some(key => this.config[key] !== false);
   }
