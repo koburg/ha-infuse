@@ -3,10 +3,12 @@
 import importlib
 import sys
 from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
 
-from conftest import PACKAGE_NAME, model
+from conftest import PACKAGE_NAME, model, patch_resolver
 
 
 @pytest.mark.asyncio
@@ -74,7 +76,7 @@ async def test_coordinator_recovers_from_new_bonjour_port(monkeypatch):
         lookups.append((name, host, fresh))
         return (host, 59083)
 
-    monkeypatch.setattr(coordinator_module, "async_resolve_endpoint", resolve)
+    patch_resolver(monkeypatch, coordinator_module, resolve)
     client = Client()
 
     class Candidate:
@@ -103,4 +105,18 @@ async def test_coordinator_recovers_from_new_bonjour_port(monkeypatch):
     assert len(lookups) == 1 and lookups[0][2] is False
     assert instance.endpoint_changes == 1
     assert instance.last_resolution == "home_assistant"
+
+    instance.data = playback
+    instance.last_update_success = True
+    client.get_now_playing = AsyncMock(side_effect=[aiohttp.ServerDisconnectedError(), playback])
+    assert await instance._async_poll() is playback
+    assert client.get_now_playing.await_count == 2
+
+    refused = aiohttp.ClientConnectorError(
+        SimpleNamespace(ssl=None, host="h", port=1), OSError(111, "refused")
+    )
+    client.get_now_playing = AsyncMock(side_effect=refused)
+    with pytest.raises(aiohttp.ClientConnectorError):
+        await instance._async_poll()
+    assert client.get_now_playing.await_count == 1
     sys.modules.pop(module_name, None)

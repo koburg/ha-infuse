@@ -118,7 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Infuse can be suspended by tvOS while Home Assistant starts. Set up the
     # entities even when its HTTP listener is unavailable: scheduled polling
     # and the Bonjour watcher can then restore the device without a reload.
-    await coordinator.async_refresh()
+    await coordinator.async_first_refresh()
     await coordinator.async_start_bonjour_updates()
     entry.async_on_unload(coordinator.async_stop_bonjour_updates)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -128,7 +128,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Restart cleanly when poll interval or optional TMDB settings change."""
+    """Follow a new endpoint in place; reload only for changed settings."""
+    coordinator: InfuseCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is not None and await coordinator.async_follow_entry_endpoint():
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

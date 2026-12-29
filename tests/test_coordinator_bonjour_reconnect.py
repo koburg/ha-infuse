@@ -8,7 +8,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from zeroconf import ServiceStateChange
 
-from conftest import PACKAGE_NAME, model
+from conftest import PACKAGE_NAME, model, patch_resolver
 
 SERVICE = "Apple TV Infuse Player._infuse-np._tcp.local."
 HOST = "192.168.178.133"
@@ -118,26 +118,26 @@ def make_coordinator(module, hass=None, client=None):
 
 
 @pytest.mark.asyncio
-async def test_reconnect_when_home_assistant_cache_stays_stale(coordinator_module, monkeypatch):
+async def test_reconnect_on_port_known_to_home_assistant(coordinator_module, monkeypatch):
     module, _ = coordinator_module
     calls = []
 
     async def resolver(_hass, _service, _host, *, fresh):
         calls.append(fresh)
-        return NEW if fresh else OLD
+        return NEW
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", resolver)
+    patch_resolver(monkeypatch, module, resolver)
     coordinator = make_coordinator(module)
     result = await coordinator._async_update_data()
     assert result.state == "idle"
     assert coordinator.client.endpoint == NEW
     assert coordinator.client.calls == [OLD, NEW]
-    assert calls == [False, True]
-    assert coordinator.last_resolution == "fresh"
+    assert calls == [False]
+    assert coordinator.last_resolution == "home_assistant"
     assert coordinator.endpoint_changes == 1
     # Once the target port has been fixed, no additional mDNS queries are needed.
     assert (await coordinator._async_update_data()).state == "idle"
-    assert calls == [False, True]
+    assert calls == [False]
 
 
 @pytest.mark.asyncio
@@ -151,19 +151,19 @@ async def test_offline_does_not_spin_repeated_bonjour_queries(coordinator_module
         calls.append(fresh)
         return OLD
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", resolver)
+    patch_resolver(monkeypatch, module, resolver)
     coordinator = make_coordinator(module)
     with pytest.raises(module.UpdateFailed):
         await coordinator._async_update_data()
-    assert calls == [False, True]
+    assert calls == [False]
     ticks[0] += 2
     with pytest.raises(module.UpdateFailed):
         await coordinator._async_update_data()
-    assert calls == [False, True]  # throttled within 15 seconds
+    assert calls == [False]  # throttled within 15 seconds
     ticks[0] += 16
     with pytest.raises(module.UpdateFailed):
         await coordinator._async_update_data()
-    assert calls == [False, True, False, True]
+    assert calls == [False, False]
     assert coordinator.last_resolution == "no_reachable_new_endpoint"
 
 
@@ -193,7 +193,7 @@ async def test_bonjour_event_proactively_changes_port_and_refreshes_entity(coord
 
     monkeypatch.setattr(ha_zeroconf, "async_get_async_instance", get_ha_instance, raising=False)
     monkeypatch.setattr(module, "AsyncServiceBrowser", Browser)
-    monkeypatch.setattr(module, "async_resolve_endpoint", resolver)
+    patch_resolver(monkeypatch, module, resolver)
 
     class ValidationClient:
         def __init__(self, session, host, port):
@@ -242,7 +242,7 @@ def test_setup_loads_entities_even_while_infuse_http_is_offline():
     setup = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_setup_entry")
     calls = [node for node in ast.walk(setup) if isinstance(node, ast.Call)]
     methods = {call.func.attr for call in calls if isinstance(call.func, ast.Attribute)}
-    assert "async_refresh" in methods
+    assert "async_first_refresh" in methods
     assert "async_config_entry_first_refresh" not in methods
     assert "async_start_bonjour_updates" in methods
     assert "async_forward_entry_setups" in methods
@@ -263,7 +263,7 @@ async def test_recover_via_unicast_if_ha_cache_and_fresh_multicast_stay_old(coor
         directed_queries.append((service, host))
         return NEW
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", stale_multicast)
+    patch_resolver(monkeypatch, module, stale_multicast)
     monkeypatch.setattr(module, "async_resolve_unicast", direct_apple_tv)
     coordinator = make_coordinator(module)
     snapshot = await coordinator._async_update_data()
@@ -272,7 +272,7 @@ async def test_recover_via_unicast_if_ha_cache_and_fresh_multicast_stay_old(coor
     assert coordinator.client.endpoint == NEW
     assert coordinator.endpoint_changes == 1
     assert coordinator.last_resolution == "direct_unicast"
-    assert mdns_queries == [False, True]
+    assert mdns_queries == [False]
     assert directed_queries == [(SERVICE, HOST)]
     assert (await coordinator._async_update_data()).state == "idle"
     assert len(directed_queries) == 1  # no extra UDP requests after recovery
@@ -296,7 +296,7 @@ async def test_ignore_late_stale_bonjour_event_after_unicast_recovery(coordinato
         async def get_now_playing(self):
             raise ConnectionRefusedError("old port is not answering")
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", old_cache)
+    patch_resolver(monkeypatch, module, old_cache)
     monkeypatch.setattr(module, "InfuseClient", ValidationClient)
 
     async def refresh():
@@ -358,14 +358,14 @@ async def test_different_service_name_after_foreground_is_recovered(coordinator_
         assert host == HOST
         return NEW if name == renamed else OLD
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", stale_endpoint)
+    patch_resolver(monkeypatch, module, stale_endpoint)
     monkeypatch.setattr(module, "async_discover_unicast_services", ptr)
     monkeypatch.setattr(module, "async_resolve_unicast", direct)
     assert (await coordinator._async_update_data()).state == "idle"
     assert coordinator.client.endpoint == NEW
     assert coordinator._service_name == renamed
     assert coordinator.last_resolution == "direct_ptr_unicast"
-    assert queried == [(SERVICE, False), (SERVICE, True)]
+    assert queried == [(SERVICE, False)]
 
 
 @pytest.mark.asyncio
@@ -383,14 +383,14 @@ async def test_failed_dns_candidates_never_replace_current_endpoint(coordinator_
     async def unicast(_name, _host):
         return (HOST, 59901)
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", stale)
+    patch_resolver(monkeypatch, module, stale)
     monkeypatch.setattr(module, "async_resolve_unicast", unicast)
     with pytest.raises(module.UpdateFailed):
         await coordinator._async_update_data()
     assert coordinator.client.endpoint == OLD
     assert coordinator.endpoint_changes == 0
     assert coordinator.last_resolution == "no_reachable_new_endpoint"
-    assert mdns == [False, True]
+    assert mdns == [False]
     assert coordinator.client.calls == [OLD, unreachable, (HOST, 59901)]
 
 
@@ -415,7 +415,7 @@ async def test_bonjour_watcher_tracks_new_name_for_manual_device(coordinator_mod
 
     monkeypatch.setattr(module, "AsyncServiceBrowser", Browser)
     monkeypatch.setattr(ha_zeroconf, "async_get_async_instance", aiozc, raising=False)
-    monkeypatch.setattr(module, "async_resolve_endpoint", resolve)
+    patch_resolver(monkeypatch, module, resolve)
     refreshes = []
 
     async def refresh():
@@ -440,7 +440,7 @@ async def test_renamed_service_from_another_ip_is_ignored(coordinator_module, mo
     async def different_ip(_hass, name, _host, *, fresh):
         return ("192.168.178.248", NEW[1])
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", different_ip)
+    patch_resolver(monkeypatch, module, different_ip)
     # Original instance name can move to another address (e.g. DHCP). A
     # different instance name on a different host may not take over this entry.
     coordinator._bonjour_pending.add("Other._infuse-np._tcp.local.")
@@ -467,7 +467,7 @@ async def test_bonjour_events_arriving_during_resolution_are_drained(coordinator
             return None
         return NEW
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", resolve)
+    patch_resolver(monkeypatch, module, resolve)
     async def refresh():
         return None
 
@@ -510,7 +510,7 @@ async def test_offline_diagnostics_report_error_and_throttled_retry(coordinator_
     async def stale(*args, **kwargs):
         return OLD
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", stale)
+    patch_resolver(monkeypatch, module, stale)
     with pytest.raises(module.UpdateFailed):
         await coordinator._async_update_data()
     assert coordinator.recovery_attempts == 1
@@ -537,7 +537,7 @@ async def test_same_port_bonjour_reannounce_refreshes_offline_entity(coordinator
     async def original_service(_hass, _name, _host, *, fresh):
         return OLD
 
-    monkeypatch.setattr(module, "async_resolve_endpoint", original_service)
+    patch_resolver(monkeypatch, module, original_service)
     refreshes = []
 
     async def refresh():

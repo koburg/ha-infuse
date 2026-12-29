@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import re
 
 import aiohttp
 import voluptuous as vol
@@ -15,10 +17,10 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import InfuseClient
-from .discovery import async_resolve_endpoint
+from .discovery import async_resolve_endpoint, async_resolve_host_ip, normalize_hostname
 from .const import (
     CONF_CLEAR_TMDB_TOKEN, CONF_DISCOVERY_NAME, CONF_HOST, CONF_LANGUAGE,
-    CONF_NAME, CONF_POLL_INTERVAL, CONF_PORT, CONF_TMDB_TOKEN,
+    CONF_NAME, CONF_POLL_INTERVAL, CONF_PORT, CONF_SERVICE_HOSTNAME, CONF_TMDB_TOKEN,
     DEFAULT_LANGUAGE, DEFAULT_POLL_INTERVAL, DOMAIN,
 )
 from .model import InfuseInvalidResponse
@@ -31,6 +33,28 @@ def _initial_artwork_options(user_input: dict) -> dict[str, str]:
     """Keep optional credentials out of connection data and empty config entries."""
     token = (user_input.get(CONF_TMDB_TOKEN) or "").strip()
     return {CONF_TMDB_TOKEN: token} if token else {}
+
+
+async def _same_host(first: str, second: str) -> bool:
+    """Compare hosts, resolving a name only if the other side may be its address."""
+    if first.casefold() == second.casefold():
+        return True
+    try:
+        if ipaddress.ip_address(first) and ipaddress.ip_address(second):
+            return False
+    except ValueError:
+        pass
+    return await async_resolve_host_ip(first) == await async_resolve_host_ip(second)
+
+
+def _device_name(service_name: str, hostname: str | None) -> str:
+    """Name a device so that two phones of the same type can be told apart."""
+    name = service_name.split("._infuse-np._tcp.")[0]
+    host = (hostname or "").rstrip(".").removesuffix(".local")
+    if not host or host.casefold() in name.casefold():
+        return name
+    # mDNS numbers namesakes by start order, so "(2)" would soon be wrong.
+    return f"{re.sub(r' \(\d+\)$', '', name)} – {host}"
 
 
 class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -53,6 +77,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except (InfuseInvalidResponse, ValueError, TypeError):
             return "invalid_response"
         except Exception:
+            _LOGGER.exception("Unexpected error while testing the Infuse connection")
             return "unknown"
         return None
 
@@ -69,14 +94,12 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if error:
                     errors["base"] = error
                 else:
-                    if any(
-                        current.data.get(CONF_HOST, "").lower() == host.lower()
-                        and current.data.get(CONF_PORT) == port
-                        for current in self._async_current_entries()
-                    ):
+                    if await self._endpoint_in_use(None, host, port):
                         return self.async_abort(reason="already_configured")
                     await self.async_set_unique_id(f"manual:{host.lower()}:{port}")
                     self._abort_if_unique_id_configured()
+                    if await self._endpoint_in_use(None, host, port):
+                        return self.async_abort(reason="already_configured")
                     return self.async_create_entry(
                         title=user_input[CONF_NAME].strip() or "Infuse",
                         data={CONF_HOST: host, CONF_PORT: port},
@@ -104,34 +127,51 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _LOGGER.debug("Infuse Zeroconf discovery received")
         host = discovery_info.host
         port = discovery_info.port
-        name = discovery_info.name.split("._infuse-np._tcp.")[0]
-        self._discovered = {
-            CONF_HOST: host, CONF_PORT: port, CONF_NAME: name,
-            CONF_DISCOVERY_NAME: discovery_info.name,
-        }
-        self._initial_discovered_endpoint = (host, port)
-        if any(
-            current.data.get(CONF_HOST, "").lower() == host.lower()
-            and current.data.get(CONF_PORT) == port
-            for current in self._async_current_entries()
-        ):
-            _LOGGER.debug("Infuse discovery ignored: endpoint already configured")
-            return self.async_abort(reason="already_configured")
-        existing = await self.async_set_unique_id(f"service:{discovery_info.name.lower()}")
-        if existing is not None and not existing.data.get(CONF_DISCOVERY_NAME):
-            # A discovered entry may have been manually reconfigured to a new
-            # host. A late old mDNS broadcast must never overwrite that choice.
-            _LOGGER.debug("Infuse discovery ignored: entry was manually reconfigured")
-            return self.async_abort(reason="already_configured")
-        # Our config entry update listener already schedules a reload. Asking
-        # HA to schedule another one is deprecated from Core 2026.12.
-        if existing is not None:
+        service_name = discovery_info.name
+        hostname = normalize_hostname(getattr(discovery_info, "hostname", None))
+        name = _device_name(service_name, getattr(discovery_info, "hostname", None))
+        found = {CONF_HOST: host, CONF_PORT: port, CONF_DISCOVERY_NAME: service_name}
+        if hostname:
+            found[CONF_SERVICE_HOSTNAME] = hostname
+
+        known = self._find_discovered_entry(host, hostname)
+        if known is not None:
+            # The entry's update listener follows the new endpoint in place.
             _LOGGER.debug("Infuse discovery updates an existing entry")
-        self._abort_if_unique_id_configured(
-            updates={CONF_HOST: host, CONF_PORT: port}, reload_on_update=False,
-        )
+            self.hass.config_entries.async_update_entry(known, data={**known.data, **found})
+            return self.async_abort(reason="already_configured")
+        if await self._endpoint_in_use(None, host, port):
+            return self.async_abort(reason="already_configured")
+
+        namesake = await self.async_set_unique_id(f"service:{service_name.lower()}")
+        if namesake is not None:
+            # An entry without a service name was ignored, or manually moved to
+            # another host. A late broadcast must not undo that choice.
+            if not namesake.data.get(CONF_DISCOVERY_NAME) or not hostname:
+                return self.async_abort(reason="already_configured")
+            # Another device of the same type, e.g. a second iPhone.
+            await self.async_set_unique_id(f"service:{service_name.lower()}@{hostname}")
+            self._abort_if_unique_id_configured()
+        self._discovered = {**found, CONF_NAME: name}
+        self._initial_discovered_endpoint = (host, port)
         self.context["title_placeholders"] = {"name": name}
         return await self.async_step_confirm()
+
+    def _find_discovered_entry(
+        self, host: str, hostname: str | None,
+    ) -> config_entries.ConfigEntry | None:
+        """Find the entry of the announcing device, not of a namesake."""
+        entries = [
+            entry for entry in self._async_current_entries()
+            if entry.data.get(CONF_DISCOVERY_NAME)
+        ]
+        for entry in entries:
+            if hostname and entry.data.get(CONF_SERVICE_HOSTNAME) == hostname:
+                return entry
+        for entry in entries:
+            if entry.data.get(CONF_HOST) == host:
+                return entry
+        return None
 
     async def async_step_confirm(self, user_input: dict | None = None) -> FlowResult:
         if not self._discovered:
@@ -153,6 +193,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if direct is None:
             fresh = await async_resolve_endpoint(
                 self.hass, info[CONF_DISCOVERY_NAME], original[0], fresh=True,
+                hostname=info.get(CONF_SERVICE_HOSTNAME),
             )
         preferred = direct or fresh or original
         _LOGGER.debug(
@@ -170,6 +211,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if error and direct is not None:
                 fresh = await async_resolve_endpoint(
                     self.hass, info[CONF_DISCOVERY_NAME], original[0], fresh=True,
+                    hostname=info.get(CONF_SERVICE_HOSTNAME),
                 )
                 if fresh is not None and fresh != preferred:
                     fresh_error = await self._test_connection(*fresh)
@@ -188,6 +230,8 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 _LOGGER.debug("Infuse discovery validation succeeded")
+                if await self._endpoint_in_use(None, *preferred):
+                    return self.async_abort(reason="already_configured")
                 info[CONF_HOST], info[CONF_PORT] = preferred
                 return self.async_create_entry(
                     title=info[CONF_NAME],
@@ -213,29 +257,28 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
-    def _reconfigure_endpoint_in_use(self, entry_id: str, host: str, port: int) -> bool:
+    async def _endpoint_in_use(self, entry_id: str | None, host: str, port: int) -> bool:
         """Reject a device claimed by another entry, including a recovered port.
+
+        Pass entry_id=None to check every entry when adding a new device.
 
         Bonjour recovery updates the live client's endpoint independently of
         its saved config entry. Check both to avoid binding two entries to one
         Infuse player after a port change.
         """
-        normalized_host = host.casefold()
-        if any(
-            current.entry_id != entry_id
-            and current.data.get(CONF_HOST, "").casefold() == normalized_host
-            and current.data.get(CONF_PORT) == port
-            for current in self._async_current_entries()
-        ):
-            return True
         loaded = getattr(self.hass, "data", {}).get(DOMAIN, {})
-        return any(
-            other_id != entry_id
-            and (endpoint := coordinator.client.endpoint)
-            and endpoint[0].casefold() == normalized_host
-            and endpoint[1] == port
-            for other_id, coordinator in loaded.items()
-        )
+        used = [
+            (current.data.get(CONF_HOST, ""), current.data.get(CONF_PORT))
+            for current in self._async_current_entries() if current.entry_id != entry_id
+        ]
+        used += [
+            coordinator.client.endpoint
+            for other_id, coordinator in loaded.items() if other_id != entry_id
+        ]
+        for used_host, used_port in used:
+            if used_port == port and await _same_host(used_host, host):
+                return True
+        return False
 
     async def async_step_reconfigure(self, user_input: dict | None = None) -> FlowResult:
         """Update a validated endpoint without replacing the config entry/entities.
@@ -252,13 +295,13 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             port = user_input[CONF_PORT]
             if not host or "/" in host or "://" in host:
                 errors["base"] = "invalid_host"
-            elif self._reconfigure_endpoint_in_use(entry.entry_id, host, port):
+            elif await self._endpoint_in_use(entry.entry_id, host, port):
                 errors["base"] = "already_configured"
             else:
                 error = await self._test_connection(host, port)
                 if error:
                     errors["base"] = error
-                elif self._reconfigure_endpoint_in_use(entry.entry_id, host, port):
+                elif await self._endpoint_in_use(entry.entry_id, host, port):
                     # Discovery may rebind another coordinator while awaiting
                     # the network validation. Check again before persisting.
                     errors["base"] = "already_configured"
@@ -270,6 +313,7 @@ class InfuseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     data.update({CONF_HOST: host, CONF_PORT: port})
                     if host.casefold() != entry.data[CONF_HOST].casefold():
                         data.pop(CONF_DISCOVERY_NAME, None)
+                        data.pop(CONF_SERVICE_HOSTNAME, None)
                     # async_update_and_abort notifies the existing update
                     # listener which reloads the entry exactly once. Do not
                     # also call async_update_reload_and_abort (HA 2026.12).
