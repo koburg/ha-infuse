@@ -80,6 +80,8 @@ async def test_refused_connection_is_not_retried(hass):
         await hass.data["infuse"][entry.entry_id].async_refresh()
         assert api.await_count == 1
         assert player(hass).state == "unavailable"
+
+
 async def test_recovered_port_is_not_offered_as_a_second_device(hass):
     """The saved port is outdated after recovery; compare the live one too."""
     entry = add_entry(hass)

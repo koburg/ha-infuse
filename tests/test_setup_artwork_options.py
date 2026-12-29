@@ -124,6 +124,20 @@ async def test_manual_setup_without_token_still_works(flow_module, monkeypatch):
     assert result == {"type": "create_entry", "title": "Infuse", "data": {"host": "127.0.0.1", "port": 9999}, "options": {}}
 
 
+def test_discovery_matches_device_by_hostname_or_address_not_service_name(flow_module, monkeypatch):
+    flow = flow_module.InfuseConfigFlow()
+    existing = SimpleNamespace(data={
+        "host": "192.0.2.10", "discovery_name": "Infuse (Apple TV)._infuse-np._tcp.local.",
+        "service_hostname": "tv.local",
+    })
+    monkeypatch.setattr(flow, "_async_current_entries", lambda: [existing])
+    assert flow._find_discovered_entry("192.0.2.20", "tv.local") is existing
+    assert flow._find_discovered_entry("192.0.2.10", "renamed.local") is existing
+    assert flow._find_discovered_entry("192.0.2.20", "other.local") is None
+    existing.data.pop("service_hostname")
+    assert flow._find_discovered_entry("192.0.2.20", None) is None
+
+
 @pytest.mark.asyncio
 async def test_manual_setup_saves_optional_token_in_options_only(flow_module, monkeypatch):
     flow = flow_module.InfuseConfigFlow()
